@@ -468,5 +468,7 @@
   "{name} Campaign Report": "{name} 活動報表",
   "{type} post": "{type} 貼文",
   "”": "」",
-  "← Campaigns": "← 返回活動列表"
+  "← Campaigns": "← 返回活動列表",
+  "Create a READ + WRITE workspace key for {days} days? Anyone with this key can read and edit your campaigns.": "Create a READ + WRITE workspace key for {days} days? Anyone with this key can read and edit your campaigns.",
+  "Allow editing campaigns (write access)": "Allow editing campaigns (write access)"
 }

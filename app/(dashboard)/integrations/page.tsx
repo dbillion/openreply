@@ -10,6 +10,7 @@ export default function IntegrationsPage() {
   const [keys, setKeys] = useState<Key[]>([]);
   const [name, setName] = useState("");
   const [days, setDays] = useState(30);
+  const [canWrite, setCanWrite] = useState(false);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,12 +25,12 @@ export default function IntegrationsPage() {
   useEffect(() => { void Promise.resolve().then(load).catch(e => setNotice(e.message)); }, []);
 
   async function create() {
-    if (!window.confirm(t("Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.", { days }))) return;
+    if (!window.confirm((canWrite ? t("Create a READ + WRITE workspace key for {days} days? Anyone with this key can read and edit your campaigns.", { days }) : t("Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.", { days })))) return;
     setBusy(true); setToken(""); setNotice("");
     try {
       const response = await fetch("/api/integrations/keys", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, days, scopes: ["campaigns:read"] }),
+        body: JSON.stringify({ name, days, scopes: canWrite ? ["campaigns:read", "campaigns:write"] : ["campaigns:read"] }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -57,6 +58,7 @@ export default function IntegrationsPage() {
     {notice && <p role="status">{notice}</p>}
     <section className="space-y-3 rounded border border-border p-4">
       <label className="block">{t("Key name")}<input maxLength={100} disabled={busy} className="w-full rounded border border-border p-2" value={name} onChange={e => setName(e.target.value)} /></label>
+      <label className="block"><input type="checkbox" disabled={busy} checked={canWrite} onChange={e => setCanWrite(e.target.checked)} className="mr-2" />{t("Allow editing campaigns (write access)")}</label>
       <label className="block">{t("Key lifetime")}<select disabled={busy} value={days} onChange={e => setDays(Number(e.target.value))} className="ml-3 rounded border border-border p-2">
         {[30, 60, 90].map(value => <option key={value} value={value}>{t("{days} days", { days: value })}</option>)}
       </select></label>

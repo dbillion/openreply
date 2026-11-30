@@ -468,5 +468,7 @@
   "{name} Campaign Report": "Relatório da campanha {name}",
   "{type} post": "Publicação {type}",
   "”": "”",
-  "← Campaigns": "← Campanhas"
+  "← Campaigns": "← Campanhas",
+  "Create a READ + WRITE workspace key for {days} days? Anyone with this key can read and edit your campaigns.": "Create a READ + WRITE workspace key for {days} days? Anyone with this key can read and edit your campaigns.",
+  "Allow editing campaigns (write access)": "Allow editing campaigns (write access)"
 }
