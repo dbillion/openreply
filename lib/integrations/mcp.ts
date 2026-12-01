@@ -3,10 +3,14 @@ import { applyCampaignUpdate, CampaignUpdateError, updateAutomationSchema } from
 import { getCampaign, getCampaignStats, listCampaigns } from "./campaigns";
 import { requireScope, type ServiceContext } from "./auth";
 import { ApiError } from "./http";
+import { createCampaign } from "./create-campaign";
+import { duplicateCampaign } from "@/lib/campaigns/duplicate";
 
 const idSchema = { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 100 } }, required: ["id"], additionalProperties: false };
 const changesSchema = updateAutomationSchema.omit({ instagramAccountId: true, reportShareEnabled: true }).strict();
 const writeTools = [
+  { name: "duplicate_campaign", description: "Duplicate a campaign in this workspace, including its settings and tracked links. The copy receives fresh tracking links and starts inactive.", inputSchema: idSchema },
+  { name: "create_campaign", description: "Create a campaign in this workspace. Requires a specific postId, matchAnyPost, or pendingNextReel, plus keywords or matchAnyWord. Campaigns are created inactive by default; set isActive=true only when ready to start automated replies.", inputSchema: { type: "object", properties: { name: { type: "string", minLength: 1, maxLength: 100 }, goal: { type: ["string", "null"], maxLength: 120 }, instagramAccountId: { type: "string" }, postId: { type: "string" }, postUrl: { type: "string", format: "uri" }, pendingNextReel: { type: "boolean" }, matchAnyPost: { type: "boolean" }, keywords: { type: "array", items: { type: "string", minLength: 1, maxLength: 50 }, maxItems: 10 }, matchAnyWord: { type: "boolean" }, dmTriggerEnabled: { type: "boolean" }, dmMessage: { type: "string", minLength: 1, maxLength: 1000 }, openingDmEnabled: { type: "boolean" }, openingDmMessage: { type: "string", maxLength: 1000 }, openingDmButtonLabel: { type: "string", maxLength: 64 }, linkButtonLabel: { type: "string", maxLength: 20 }, requireFollow: { type: "boolean" }, followPromptMessage: { type: "string", maxLength: 1000 }, followPromptButtonLabel: { type: "string", maxLength: 20 }, followUpEnabled: { type: "boolean" }, followUpMessage: { type: "string", maxLength: 1000 }, followUpDelayMinutes: { type: "integer", minimum: 0, maximum: 1440 }, publicReplyEnabled: { type: "boolean" }, publicReplyMessage: { type: "string", maxLength: 1000 }, publicReplyMessages: { type: "array", items: { type: "string", maxLength: 1000 }, maxItems: 10 }, trackedDestinationUrl: { type: "string" }, secondaryDestinationUrl: { type: "string" }, secondaryButtonLabel: { type: "string", maxLength: 20 }, isActive: { type: "boolean", description: "Defaults to false for safety." }, wholeWordMatch: { type: "boolean" } }, required: ["name", "dmMessage"], additionalProperties: false } },
   { name: "update_campaign", description: "Edit a campaign: keywords, DM/opening/follow/public-reply messages, tracked links, button labels, post targeting, isActive. Only the fields passed in `changes` are modified.",
     inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 100 }, changes: { type: "object", description: "Subset of campaign fields, e.g. {\"dmMessage\":\"...\",\"keywords\":[\"guide\"],\"trackedDestinationUrl\":\"https://...\"}" } }, required: ["id", "changes"], additionalProperties: false } },
   { name: "set_campaign_active", description: "Switch a campaign on (true) or off (false). Off stops all automatic replies for it.",
@@ -21,13 +25,22 @@ const tools = [
 export function listTools(context: ServiceContext) {
   const out: unknown[] = [];
   if (context.scopes.includes("campaigns:read")) out.push(...tools.map(tool => ({ ...tool, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })));
-  if (context.scopes.includes("campaigns:write")) out.push(...writeTools.map(tool => ({ ...tool, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } })));
+  if (context.scopes.includes("campaigns:write")) out.push(...writeTools.map(tool => ({ ...tool, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: !["create_campaign", "duplicate_campaign"].includes(tool.name), openWorldHint: false } })));
   return out;
 }
 
 export async function callTool(context: ServiceContext, name: string, args: unknown) {
   if (writeTools.some(tool => tool.name === name)) {
     requireScope(context, "campaigns:write");
+    if (name === "create_campaign") return createCampaign(context, args);
+    if (name === "duplicate_campaign") {
+      const input = z.object({ id: z.string().min(1).max(100) }).strict().safeParse(args);
+      if (!input.success) throw new ApiError("Campaign id required");
+      const duplicate = await duplicateCampaign({ automationId: input.data.id, workspaceId: context.workspaceId });
+      if (!duplicate) throw new ApiError("Campaign not found", 404);
+      console.info(`[mcp] duplicate_campaign source=${input.data.id} copy=${duplicate.id} key=${context.keyId}`);
+      return getCampaign({ ...context, scopes: ["campaigns:read"] }, duplicate.id);
+    }
     const parsedArgs = name === "update_campaign"
       ? z.object({ id: z.string().min(1).max(100), changes: changesSchema }).strict().safeParse(args)
       : z.object({ id: z.string().min(1).max(100), isActive: z.boolean() }).strict().safeParse(args);

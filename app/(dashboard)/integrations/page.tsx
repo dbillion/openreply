@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/provider";
 
 type Key = { id: string; name: string; expiresAt: string; revokedAt: string | null };
@@ -12,6 +12,8 @@ export default function IntegrationsPage() {
   const [days, setDays] = useState(30);
   const [canWrite, setCanWrite] = useState(false);
   const [token, setToken] = useState("");
+  const tokenInputRef = useRef<HTMLInputElement>(null);
+  const [showToken, setShowToken] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -35,11 +37,59 @@ export default function IntegrationsPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setToken(data.token);
+      setShowToken(true);
       await load();
     } catch (error) { setNotice((error as Error).message); }
     finally { setBusy(false); }
   }
 
+  async function copyToken() {
+    if (!token) return;
+
+    // Prefer the modern Clipboard API while still inside the user's click action.
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(token);
+      setNotice("Key copied to clipboard.");
+      return;
+    } catch {
+      // Some browser permission policies reject clipboard writes. Try the
+      // synchronous legacy copy path before falling back to manual selection.
+    }
+
+    const field = document.createElement("textarea");
+    field.value = token;
+    field.setAttribute("readonly", "");
+    field.style.position = "fixed";
+    field.style.top = "0";
+    field.style.left = "0";
+    field.style.width = "2px";
+    field.style.height = "2px";
+    field.style.padding = "0";
+    field.style.border = "0";
+    field.style.opacity = "1";
+    field.style.zIndex = "-1";
+    document.body.appendChild(field);
+    field.focus();
+    field.select();
+    field.setSelectionRange(0, field.value.length);
+
+    let copied = false;
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+    document.body.removeChild(field);
+
+    if (copied) {
+      setNotice("Key copied to clipboard.");
+      return;
+    }
+
+    // Do not leave the user staring at a masked value when automatic copy is
+    // blocked. Reveal and select the real input so Ctrl+C is straightforward.
+    setShowToken(true);
+    tokenInputRef.current?.focus();
+    tokenInputRef.current?.select();
+    setNotice("Automatic copy was blocked. The key is revealed and selected; press Ctrl+C to copy it.");
+  }
   async function revoke(key: Key) {
     if (!window.confirm(t("Revoke this key? Connected clients will lose access immediately."))) return;
     setBusy(true); setNotice("");
@@ -64,11 +114,14 @@ export default function IntegrationsPage() {
       </select></label>
       <p className="text-sm text-muted">{t("Applies only to new keys. Existing expiration dates do not change.")}</p>
       <button disabled={busy || !name.trim()} onClick={create} className="rounded bg-accent px-4 py-2 text-white disabled:opacity-50">{t("Create key for {days} days", { days })}</button>
-      {token && <div role="status" className="space-y-2">
+      {token && <div role="group" aria-label={t("New service key")} className="space-y-2">
         <p>{t("Shown once. Store securely; never put keys in URLs, screenshots or GitHub.")}</p>
-        <input aria-label={t("New service key")} type="password" readOnly value={token} className="w-full rounded border border-border p-2" />
-        <button onClick={() => navigator.clipboard.writeText(token).catch(() => setNotice(t("Could not copy key. Use a secure HTTPS connection.")))}>{t("Copy")}</button>
-        <button className="ml-4" onClick={() => setToken("")}>{t("Hide key")}</button>
+        <input ref={tokenInputRef} aria-label={t("New service key")} type={showToken ? "text" : "password"} readOnly value={token} autoComplete="off" spellCheck={false} className="w-full rounded border border-border p-2 font-mono" />
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={() => void copyToken()} className="rounded border border-border px-3 py-2">{t("Copy")}</button>
+          <button type="button" onClick={() => setShowToken(value => !value)} className="rounded border border-border px-3 py-2">{showToken ? "Mask key" : "Reveal key"}</button>
+          <button type="button" onClick={() => { setToken(""); setShowToken(false); }} className="rounded border border-border px-3 py-2">{"Dismiss"}</button>
+        </div>
       </div>}
     </section>
     <section className="space-y-3">{keys.map(key => <div key={key.id} className="rounded border border-border p-4">

@@ -3,9 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   keys: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   campaigns: { findFirst: vi.fn(), findMany: vi.fn() },
-  context: vi.fn(), eval: vi.fn(),
+  context: vi.fn(), eval: vi.fn(), createCampaign: vi.fn(), duplicateCampaign: vi.fn(),
 }));
 vi.mock("@/lib/db/client", () => ({ prisma: { serviceKey: state.keys, automation: state.campaigns } }));
+vi.mock("../lib/integrations/create-campaign", () => ({ createCampaign: state.createCampaign }));
+vi.mock("@/lib/campaigns/duplicate", () => ({ duplicateCampaign: state.duplicateCampaign }));
 vi.mock("@/lib/workspace-access", () => ({ getCurrentWorkspaceContext: state.context, canManageWorkspace: (role: string) => ["OWNER", "ADMIN"].includes(role) }));
 vi.mock("ioredis", () => ({ default: class { status = "ready"; eval = state.eval; listenerCount() { return 1; } } }));
 
@@ -114,9 +116,20 @@ describe("key management", () => {
 describe("read-only MCP and REST", () => {
   it("advertises only scoped read-only tools", async () => {
     expect(listTools({ ...context, scopes: [] })).toEqual([]);
-    expect(listTools(context).map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats"]);
-    expect(listTools(context).every(tool => tool.annotations.readOnlyHint)).toBe(true);
+    const readTools = listTools(context) as Array<{ name: string; annotations: { readOnlyHint: boolean; idempotentHint: boolean } }>;
+    expect(readTools.map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats"]);
+    const writeContext = { ...context, scopes: ["campaigns:read", "campaigns:write"] };
+    const writeTools = listTools(writeContext) as Array<{ name: string; annotations: { readOnlyHint: boolean; idempotentHint: boolean } }>;
+    expect(writeTools.map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats", "duplicate_campaign", "create_campaign", "update_campaign", "set_campaign_active"]);
+    expect(writeTools.slice(0, 3).every(tool => tool.annotations.readOnlyHint)).toBe(true);
+    expect(writeTools.slice(3).every(tool => !tool.annotations.readOnlyHint)).toBe(true);
+    expect(writeTools.find(tool => tool.name === "duplicate_campaign")?.annotations.idempotentHint).toBe(false);
     await expect(callTool(context, "create_draft", {})).rejects.toMatchObject({ status: 404 });
+    await expect(callTool(context, "duplicate_campaign", { id: "foreign" })).rejects.toMatchObject({ status: 403 });
+    state.duplicateCampaign.mockResolvedValue({ id: "copy" });
+    state.campaigns.findFirst.mockResolvedValue({ id: "copy", trackedLinks: [] });
+    await expect(callTool(writeContext, "duplicate_campaign", { id: "source" })).resolves.toMatchObject({ id: "copy" });
+    expect(state.duplicateCampaign).toHaveBeenCalledWith({ automationId: "source", workspaceId: "workspace" });
     await expect(callTool({ ...context, scopes: [] }, "get_campaign", { id: "test" })).rejects.toMatchObject({ status: 403 });
   });
   it("negotiates MCP, handles notifications and rejects unsupported methods", async () => {
