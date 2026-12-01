@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db/client";
 import { getWorkspaceInstagramAccount } from "@/lib/instagram-accounts";
-import { createInstagramContext, getConversations, getConversationMessages, getUserMedia } from "@/lib/instagram/provider";
+import { createInstagramContext, getConversations, getConversationMessages, getUserMedia, getRecentMediaComments } from "@/lib/instagram/provider";
 import { getWorkerHealth } from "@/lib/ops/worker-health";
 import { ApiError } from "./http";
 import type { ServiceContext } from "./auth";
@@ -13,7 +13,7 @@ const accountIdInput = z.object({ instagramAccountId: z.string().min(1).max(100)
 
 export const extendedToolDefinitions = [
   { name: "get_campaign_delivery_report", description: "Return workspace-scoped delivery outcomes for a campaign: comment count, DM sends/failures, public reply sends/failures, status breakdown and raw tracked-link clicks. Counts are not unique recipients.", inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 100 } }, required: ["id"], additionalProperties: false }, scope: "campaigns:read" },
-  { name: "get_recent_comments", description: "List recent Instagram comments that triggered OpenReply campaign processing (stored comment records), not every comment on Instagram. Workspace-scoped; optional account and campaign filters.", inputSchema: { type: "object", properties: { instagramAccountId: { type: "string" }, campaignId: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 100 } }, additionalProperties: false }, scope: "campaigns:read" },
+  { name: "get_recent_comments", description: "Fetch recent comments from recent Instagram posts for a connected account. Bounded by postLimit, sinceHours and limit. Requires instagram:read.", inputSchema: { type: "object", properties: { instagramAccountId: { type: "string" }, sinceHours: { type: "integer", minimum: 1, maximum: 168 }, postLimit: { type: "integer", minimum: 1, maximum: 25 }, limit: { type: "integer", minimum: 1, maximum: 100 } }, additionalProperties: false }, scope: "instagram:read" },
   { name: "list_instagram_conversations", description: "List recent Instagram DM conversations for a connected account. Requires instagram:read; message sending is not exposed.", inputSchema: { type: "object", properties: { instagramAccountId: { type: "string" } }, additionalProperties: false }, scope: "instagram:read" },
   { name: "get_conversation_messages", description: "Read the recent messages in one Instagram DM conversation. Requires instagram:read; does not send or modify messages.", inputSchema: { type: "object", properties: { conversationId: { type: "string", minLength: 1, maxLength: 200 }, instagramAccountId: { type: "string" } }, required: ["conversationId"], additionalProperties: false }, scope: "instagram:read" },
   { name: "list_instagram_posts", description: "List recent Instagram media for a connected account, with a bounded page size. Requires instagram:read.", inputSchema: { type: "object", properties: { instagramAccountId: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 50 } }, additionalProperties: false }, scope: "instagram:read" },
@@ -46,22 +46,25 @@ export async function callExtendedTool(context: ServiceContext, name: string, ar
     return { campaignId: campaign.id, totalComments, dmSent, dmFailed, publicReplySent, publicReplyFailed, statuses, rawClicks, note: "Counts are delivery events, not unique recipients. Raw link clicks include previews and repeat requests." };
   }
   if (name === "get_recent_comments") {
-    const parsed = z.object({ instagramAccountId: z.string().min(1).max(100).optional(), campaignId: z.string().min(1).max(100).optional(), limit: z.number().int().min(1).max(100).optional().default(25) }).strict().safeParse(args);
-    if (!parsed.success) throw new ApiError("Invalid comment query");
-    const { instagramAccountId, campaignId, limit } = parsed.data;
-    if (instagramAccountId) {
-      const account = await getAccount(context, instagramAccountId);
-      if (!account) throw new ApiError("Instagram account not found", 404);
+    const parsed = z.object({ instagramAccountId: z.string().min(1).max(100).optional(), sinceHours: z.number().int().min(1).max(168).optional().default(24), postLimit: z.number().int().min(1).max(25).optional().default(10), limit: z.number().int().min(1).max(100).optional().default(50) }).strict().safeParse(args);
+    if (!parsed.success) throw new ApiError("Invalid recent-comments query");
+    const account = await getAccount(context, parsed.data.instagramAccountId);
+    const contextForAccount = await createInstagramContext(account);
+    const posts = await getUserMedia({ context: contextForAccount, limit: parsed.data.postLimit });
+    const sinceMs = Date.now() - parsed.data.sinceHours * 60 * 60 * 1000;
+    const comments: Array<{ id: string; postId: string; postCaption: string; postPermalink: string | null; text: string; timestamp: string; from: { id: string; username: string | null } | null; replies: Array<{ id: string; username: string | null }> }> = [];
+    // Bound provider concurrency to avoid flooding Meta/Zernio when a full page is requested.
+    for (let i = 0; i < posts.length; i += 5) {
+      const batch = posts.slice(i, i + 5);
+      const results = await Promise.all(batch.map(async post => ({ post, comments: await getRecentMediaComments({ context: contextForAccount, mediaId: post.id, sinceMs, max: parsed.data.limit }) })));
+      for (const result of results) for (const comment of result.comments) comments.push({
+        id: comment.id, postId: result.post.id, postCaption: result.post.caption ?? "", postPermalink: result.post.permalink ?? null,
+        text: comment.text, timestamp: comment.timestamp, from: comment.from ? { id: comment.from.id, username: comment.from.username ?? null } : null,
+        replies: comment.replies?.data?.map(reply => ({ id: reply.id, username: reply.from?.username ?? null })) ?? [],
+      });
     }
-    if (campaignId) {
-      const campaign = await prisma.automation.findFirst({ where: { id: campaignId, workspaceId: context.workspaceId }, select: { id: true } });
-      if (!campaign) throw new ApiError("Campaign not found", 404);
-    }
-    return prisma.dmLog.findMany({
-      where: { workspaceId: context.workspaceId, ...(instagramAccountId ? { instagramAccountId } : {}), ...(campaignId ? { automationId: campaignId } : {}) },
-      orderBy: { createdAt: "desc" }, take: limit,
-      select: { id: true, commentId: true, commentText: true, commenterId: true, commenterName: true, matchedKeyword: true, status: true, createdAt: true, dmSentAt: true, publicReplySentAt: true, errorMessage: true, publicReplyError: true, automation: { select: { id: true, name: true } }, instagramAccount: { select: { id: true, username: true } } },
-    });
+    comments.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    return { account: { id: account.id, username: account.username }, sinceHours: parsed.data.sinceHours, postsChecked: posts.length, comments: comments.slice(0, parsed.data.limit) };
   }
   if (name === "list_instagram_conversations") {
     const parsed = accountInput.safeParse(args);

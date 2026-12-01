@@ -40,7 +40,6 @@ Tools are exposed only when the service key has the corresponding scope:
 - `get_campaign` with `{ "id": "..." }`: settings and ordered tracked links.
 - `get_campaign_stats` with `{ "id": "..." }`: aggregate send outcomes and raw link requests.
 - `get_campaign_delivery_report` with `{ "id": "..." }`: comment totals, DM and public-reply delivery counts, status breakdown and raw link clicks.
-- `get_recent_comments` with optional `instagramAccountId`, `campaignId` and `limit`: recent comments recorded by campaign processing. This is not a feed of every comment on Instagram.
 
 **`campaigns:write`**
 - `create_campaign`: creates a campaign inactive by default; it does not send a message.
@@ -52,15 +51,15 @@ Tools are exposed only when the service key has the corresponding scope:
 - `list_instagram_conversations`: recent DM conversations for a connected account.
 - `get_conversation_messages`: recent messages in one conversation.
 - `list_instagram_posts`: bounded recent post listing.
+- `get_recent_comments`: recent comments fetched from a bounded number of recent posts, with a configurable look-back window.
 
 **`operations:read`**
 - `get_worker_health`: sanitized DM-worker heartbeat status.
 - `get_recent_delivery_errors`: recent workspace-scoped DM/public-reply and webhook failures.
 
-Instagram tools use the connected account's configured provider. `get_recent_comments`
-returns comments that OpenReply has stored while processing campaign triggers, not
-an unrestricted Instagram comments feed. Worker health omits hostnames, process IDs
-and cross-workspace alerts. All tools are workspace-scoped; account tokens are never
+Instagram tools use the connected account's configured provider. `get_recent_comments` makes provider read calls against the selected account
+and bounds the number of posts, look-back hours, result count and concurrent
+requests. Worker health omits hostnames, process IDs and cross-workspace alerts. All tools are workspace-scoped; account tokens are never
 returned. There is deliberately no `instagram:send` scope or MCP message-sending tool.
 Public replies and DMs are not sent by these new read tools.
 
