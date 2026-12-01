@@ -117,12 +117,13 @@ describe("read-only MCP and REST", () => {
   it("advertises only scoped read-only tools", async () => {
     expect(listTools({ ...context, scopes: [] })).toEqual([]);
     const readTools = listTools(context) as Array<{ name: string; annotations: { readOnlyHint: boolean; idempotentHint: boolean } }>;
-    expect(readTools.map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats"]);
+    expect(readTools.map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats", "get_campaign_delivery_report", "get_recent_comments"]);
     const writeContext = { ...context, scopes: ["campaigns:read", "campaigns:write"] };
     const writeTools = listTools(writeContext) as Array<{ name: string; annotations: { readOnlyHint: boolean; idempotentHint: boolean } }>;
-    expect(writeTools.map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats", "duplicate_campaign", "create_campaign", "update_campaign", "set_campaign_active"]);
+    expect(writeTools.map(tool => tool.name)).toEqual(["list_campaigns", "get_campaign", "get_campaign_stats", "duplicate_campaign", "create_campaign", "update_campaign", "set_campaign_active", "get_campaign_delivery_report", "get_recent_comments"]);
     expect(writeTools.slice(0, 3).every(tool => tool.annotations.readOnlyHint)).toBe(true);
-    expect(writeTools.slice(3).every(tool => !tool.annotations.readOnlyHint)).toBe(true);
+    expect(writeTools.slice(3, 7).every(tool => !tool.annotations.readOnlyHint)).toBe(true);
+    expect(writeTools.slice(7).every(tool => tool.annotations.readOnlyHint)).toBe(true);
     expect(writeTools.find(tool => tool.name === "duplicate_campaign")?.annotations.idempotentHint).toBe(false);
     await expect(callTool(context, "create_draft", {})).rejects.toMatchObject({ status: 404 });
     await expect(callTool(context, "duplicate_campaign", { id: "foreign" })).rejects.toMatchObject({ status: 403 });

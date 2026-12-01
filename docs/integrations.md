@@ -1,4 +1,4 @@
-# Read-only API and MCP
+# Workspace API and MCP
 
 Workspace owners and admins can create keys at **API & MCP** (`/integrations`).
 The UI offers 30, 60 or 90 days (default: 30). The API accepts whole days from
@@ -33,18 +33,41 @@ In Claude, use **No authentication** plus this custom request header **only if
 your client offers request headers**. Clients requiring OAuth are not supported.
 Never switch to public access to work around a client limitation.
 
-Tools (all read-only; scope `campaigns:read`):
+Tools are exposed only when the service key has the corresponding scope:
 
+**`campaigns:read`**
 - `list_campaigns`: up to 100 compact campaign summaries, newest first.
-- `get_campaign` with `{ "id": "..." }`: settings, ordered `trackedLinks`, and
-  `trackedDestinationUrl`, `secondaryDestinationUrl`, `secondaryButtonLabel`.
-  Missing links are `[]` / `null`. Link order matches the existing DM worker.
-- `get_campaign_stats` with `{ "id": "..." }`: aggregate send outcomes and raw
-  link requests. These are **not** unique recipients or CRM conversions.
+- `get_campaign` with `{ "id": "..." }`: settings and ordered tracked links.
+- `get_campaign_stats` with `{ "id": "..." }`: aggregate send outcomes and raw link requests.
+- `get_campaign_delivery_report` with `{ "id": "..." }`: comment totals, DM and public-reply delivery counts, status breakdown and raw link clicks.
+- `get_recent_comments` with optional `instagramAccountId`, `campaignId` and `limit`: recent comments recorded by campaign processing. This is not a feed of every comment on Instagram.
 
-Example safe verification: ask your client to list campaigns, then read one
-campaign's destination URLs without changing anything. There are no mutation,
-activation, publish, account-token or messaging tools in this contribution.
+**`campaigns:write`**
+- `create_campaign`: creates a campaign inactive by default; it does not send a message.
+- `duplicate_campaign`: creates an inactive copy with fresh tracking links.
+- `update_campaign`: updates only the supplied campaign fields.
+- `set_campaign_active`: explicitly activates or pauses a campaign. Activation enables its configured automation, so use deliberately.
+
+**`instagram:read`**
+- `list_instagram_conversations`: recent DM conversations for a connected account.
+- `get_conversation_messages`: recent messages in one conversation.
+- `list_instagram_posts`: bounded recent post listing.
+
+**`operations:read`**
+- `get_worker_health`: sanitized DM-worker heartbeat status.
+- `get_recent_delivery_errors`: recent workspace-scoped DM/public-reply and webhook failures.
+
+Instagram tools use the connected account's configured provider. `get_recent_comments`
+returns comments that OpenReply has stored while processing campaign triggers, not
+an unrestricted Instagram comments feed. Worker health omits hostnames, process IDs
+and cross-workspace alerts. All tools are workspace-scoped; account tokens are never
+returned. There is deliberately no `instagram:send` scope or MCP message-sending tool.
+Public replies and DMs are not sent by these new read tools.
+
+New keys can be assigned all four independent scopes. Existing keys retain their
+current permissions until an administrator changes their stored scopes or creates
+a replacement key. Campaign writes require `campaigns:write`; reading Instagram
+requires `instagram:read`; operational monitoring requires `operations:read`.
 
 ## REST
 
@@ -69,7 +92,7 @@ JSON request bodies are bounded to 64 KiB including streamed/chunked requests.
 
 ## Verification
 
-`npm test` includes mocked authentication/route tests. Set `TEST_DATABASE_URL`
+`npm test` includes mocked authentication, tool permission and tool-handler tests. Set `TEST_DATABASE_URL`
 to a disposable local PostgreSQL database to also exercise full migrations,
 workspace isolation, deterministic link ordering and fixed key expiration.
 The DB suites create and remove their own schemas.

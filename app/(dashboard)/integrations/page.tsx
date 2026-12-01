@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/provider";
 
-type Key = { id: string; name: string; expiresAt: string; revokedAt: string | null };
+type Key = { id: string; name: string; scopes: string[]; expiresAt: string; revokedAt: string | null };
 
 export default function IntegrationsPage() {
   const { t, locale } = useI18n();
@@ -11,6 +11,8 @@ export default function IntegrationsPage() {
   const [name, setName] = useState("");
   const [days, setDays] = useState(30);
   const [canWrite, setCanWrite] = useState(false);
+  const [instagramRead, setInstagramRead] = useState(false);
+  const [operationsRead, setOperationsRead] = useState(false);
   const [token, setToken] = useState("");
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const [showToken, setShowToken] = useState(false);
@@ -27,12 +29,12 @@ export default function IntegrationsPage() {
   useEffect(() => { void Promise.resolve().then(load).catch(e => setNotice(e.message)); }, []);
 
   async function create() {
-    if (!window.confirm((canWrite ? t("Create a READ + WRITE workspace key for {days} days? Anyone with this key can read and edit your campaigns.", { days }) : t("Create a read-only workspace key for {days} days? Anyone with this key can read your campaigns.", { days })))) return;
+    if (!window.confirm(`Create a workspace key for ${days} days with the selected permissions? Anyone with this key can access the selected workspace data.`)) return;
     setBusy(true); setToken(""); setNotice("");
     try {
       const response = await fetch("/api/integrations/keys", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, days, scopes: canWrite ? ["campaigns:read", "campaigns:write"] : ["campaigns:read"] }),
+        body: JSON.stringify({ name, days, scopes: ["campaigns:read", ...(canWrite ? ["campaigns:write"] : []), ...(instagramRead ? ["instagram:read"] : []), ...(operationsRead ? ["operations:read"] : [])] }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -104,11 +106,13 @@ export default function IntegrationsPage() {
 
   return <div className="mx-auto max-w-4xl space-y-6 p-6">
     <h1 className="text-2xl font-semibold">{t("API & MCP")}</h1>
-    <p className="text-muted">{t("Workspace-scoped, read-only keys. No key can modify campaigns or send messages. Only admins and owners can manage keys.")}</p>
+    <p className="text-muted">{"Workspace-scoped service keys with individually selected permissions. Instagram message sending is not exposed through MCP. Only admins and owners can manage keys."}</p>
     {notice && <p role="status">{notice}</p>}
     <section className="space-y-3 rounded border border-border p-4">
       <label className="block">{t("Key name")}<input maxLength={100} disabled={busy} className="w-full rounded border border-border p-2" value={name} onChange={e => setName(e.target.value)} /></label>
       <label className="block"><input type="checkbox" disabled={busy} checked={canWrite} onChange={e => setCanWrite(e.target.checked)} className="mr-2" />{t("Allow editing campaigns (write access)")}</label>
+      <label className="block"><input type="checkbox" disabled={busy} checked={instagramRead} onChange={e => setInstagramRead(e.target.checked)} className="mr-2" />{"Read Instagram posts, conversations and message history (instagram:read)"}</label>
+      <label className="block"><input type="checkbox" disabled={busy} checked={operationsRead} onChange={e => setOperationsRead(e.target.checked)} className="mr-2" />{"Read worker health and delivery errors (operations:read)"}</label>
       <label className="block">{t("Key lifetime")}<select disabled={busy} value={days} onChange={e => setDays(Number(e.target.value))} className="ml-3 rounded border border-border p-2">
         {[30, 60, 90].map(value => <option key={value} value={value}>{t("{days} days", { days: value })}</option>)}
       </select></label>
@@ -126,7 +130,7 @@ export default function IntegrationsPage() {
     </section>
     <section className="space-y-3">{keys.map(key => <div key={key.id} className="rounded border border-border p-4">
       <strong>{key.name}</strong>
-      <p className="text-sm">campaigns:read · {t("Expires: {date}", { date: new Date(key.expiresAt).toLocaleDateString(locale) })}</p>
+      <p className="text-sm">{key.scopes.join(" · ")} · {t("Expires: {date}", { date: new Date(key.expiresAt).toLocaleDateString(locale) })}</p>
       {key.revokedAt ? <span>{t("Revoked")}</span> : <button disabled={busy} onClick={() => revoke(key)} className="text-red-500">{t("Revoke key")}</button>}
     </div>)}</section>
     <section className="space-y-2 text-sm">
