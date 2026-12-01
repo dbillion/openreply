@@ -39,7 +39,7 @@ export async function callTool(context: ServiceContext, name: string, args: unkn
       const duplicate = await duplicateCampaign({ automationId: input.data.id, workspaceId: context.workspaceId });
       if (!duplicate) throw new ApiError("Campaign not found", 404);
       console.info(`[mcp] duplicate_campaign source=${input.data.id} copy=${duplicate.id} key=${context.keyId}`);
-      return getCampaign({ ...context, scopes: ["campaigns:read"] }, duplicate.id);
+      return { id: duplicate.id, name: duplicate.name, instagramAccountId: duplicate.instagramAccountId, postId: duplicate.postId, isActive: duplicate.isActive, keywords: duplicate.keywords, trackedLinkCount: duplicate.trackedLinks.length };
     }
     const parsedArgs = name === "update_campaign"
       ? z.object({ id: z.string().min(1).max(100), changes: changesSchema }).strict().safeParse(args)

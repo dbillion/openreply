@@ -127,8 +127,8 @@ describe("read-only MCP and REST", () => {
     await expect(callTool(context, "create_draft", {})).rejects.toMatchObject({ status: 404 });
     await expect(callTool(context, "duplicate_campaign", { id: "foreign" })).rejects.toMatchObject({ status: 403 });
     state.duplicateCampaign.mockResolvedValue({ id: "copy" });
-    state.campaigns.findFirst.mockResolvedValue({ id: "copy", trackedLinks: [] });
-    await expect(callTool(writeContext, "duplicate_campaign", { id: "source" })).resolves.toMatchObject({ id: "copy" });
+    state.duplicateCampaign.mockResolvedValue({ id: "copy", name: "source copy", instagramAccountId: "ig", postId: "post", isActive: false, keywords: ["go"], trackedLinks: [] });
+    await expect(callTool(writeContext, "duplicate_campaign", { id: "source" })).resolves.toMatchObject({ id: "copy", isActive: false, trackedLinkCount: 0 });
     expect(state.duplicateCampaign).toHaveBeenCalledWith({ automationId: "source", workspaceId: "workspace" });
     await expect(callTool({ ...context, scopes: [] }, "get_campaign", { id: "test" })).rejects.toMatchObject({ status: 403 });
   });
