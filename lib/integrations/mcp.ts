@@ -6,6 +6,7 @@ import { ApiError } from "./http";
 import { createCampaign } from "./create-campaign";
 import { duplicateCampaign } from "@/lib/campaigns/duplicate";
 import { callExtendedTool, extendedToolDefinitions } from "./extended-tools";
+import { callSocialTool, socialToolDefinitions } from "./social-tools";
 
 const idSchema = { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 100 } }, required: ["id"], additionalProperties: false };
 const changesSchema = updateAutomationSchema.omit({ instagramAccountId: true, reportShareEnabled: true }).strict();
@@ -27,6 +28,9 @@ export function listTools(context: ServiceContext) {
   const out: unknown[] = [];
   if (context.scopes.includes("campaigns:read")) out.push(...tools.map(tool => ({ ...tool, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })));
   if (context.scopes.includes("campaigns:write")) out.push(...writeTools.map(tool => ({ ...tool, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: !["create_campaign", "duplicate_campaign"].includes(tool.name), openWorldHint: false } })));
+  for (const tool of socialToolDefinitions) {
+    if (context.scopes.includes(tool.scope)) out.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, annotations: { readOnlyHint: tool.scope === "social:read", destructiveHint: tool.name === "set_social_automation_active", idempotentHint: tool.scope === "social:read" || tool.name === "set_social_automation_active", openWorldHint: false } });
+  }
   for (const tool of extendedToolDefinitions) {
     if (context.scopes.includes(tool.scope)) out.push({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: tool.scope === "instagram:read" } });
   }
@@ -34,6 +38,11 @@ export function listTools(context: ServiceContext) {
 }
 
 export async function callTool(context: ServiceContext, name: string, args: unknown) {
+  const social = socialToolDefinitions.find(tool => tool.name === name);
+  if (social) {
+    requireScope(context, social.scope);
+    return callSocialTool(context, name, args);
+  }
   const extended = extendedToolDefinitions.find(tool => tool.name === name);
   if (extended) {
     requireScope(context, extended.scope);

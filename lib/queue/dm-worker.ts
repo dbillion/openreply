@@ -13,6 +13,8 @@ import {
   MESSAGE_JOB_NAME,
   POSTBACK_JOB_NAME,
   FOLLOWUP_JOB_NAME,
+  type ProcessSocialCommentJob,
+  type ProcessSocialMessageJob,
   type DmQueueJob,
   type ProcessCommentJob,
   type ProcessMessageJob,
@@ -64,6 +66,7 @@ import { TRACKED_LINK_ORDER } from "@/lib/tracking/link-order";
 import { hashRecipientId } from "@/lib/tracking/server";
 
 import { ZernioApiError } from "@/lib/zernio/client";
+import { processSocialComment, processSocialMessage } from "@/lib/social/process";
 
 const BACKOFF_DELAYS = [5 * 60 * 1000, 15 * 60 * 1000, 45 * 60 * 1000];
 
@@ -300,7 +303,9 @@ async function sendRevealDirectMessage({
 
 
 function connectionScope(data: DmQueueJob) {
-  return data.accountConnectionId ? { instagramAccountId: data.accountConnectionId } : {};
+  return "accountConnectionId" in data && data.accountConnectionId
+    ? { instagramAccountId: data.accountConnectionId }
+    : {};
 }
 
 // A comment the rate limiter will not send now: queue it again for when it may,
@@ -1722,6 +1727,12 @@ async function dispatchJob(job: Job<DmQueueJob>): Promise<void> {
   if (job.name === MESSAGE_JOB_NAME) {
     return processMessage(job as Job<ProcessMessageJob>);
   }
+  if (job.name === "process-social-comment") {
+    return processSocialComment(job.data as ProcessSocialCommentJob);
+  }
+  if (job.name === "process-social-message") {
+    return processSocialMessage(job.data as ProcessSocialMessageJob);
+  }
   return processComment(job as Job<ProcessCommentJob>);
 }
 
@@ -1743,19 +1754,20 @@ async function recordWorkerFailure(
   error: Error
 ) {
   try {
-    const instagramAccountId = job?.data.instagramAccountId;
+    const instagramAccountId = job && "instagramAccountId" in job.data ? job.data.instagramAccountId : undefined;
+    const socialAccountId = job && "socialAccountId" in job.data ? job.data.socialAccountId : undefined;
     const commentId =
       job && "commentId" in job.data ? job.data.commentId : null;
-    const account = instagramAccountId
+    const [account, socialAccount] = await Promise.all([instagramAccountId
       ? await prisma.instagramAccount.findUnique({
           where: { instagramId: instagramAccountId },
           select: { workspaceId: true },
         })
-      : null;
+      : null, socialAccountId ? prisma.socialAccount.findUnique({ where: { id: socialAccountId }, select: { workspaceId: true } }) : null]);
 
     await prisma.operationalEvent.create({
       data: {
-        workspaceId: account?.workspaceId ?? null,
+        workspaceId: account?.workspaceId ?? socialAccount?.workspaceId ?? null,
         source: "WORKER",
         level: "ERROR",
         message: `DM worker job ${job?.id ?? "unknown"} failed: ${error.message}`,
@@ -1763,6 +1775,7 @@ async function recordWorkerFailure(
           jobId: job?.id ?? null,
           attemptsMade: job?.attemptsMade ?? null,
           instagramAccountId: instagramAccountId ?? null,
+          socialAccountId: socialAccountId ?? null,
           commentId,
         },
       },

@@ -447,3 +447,42 @@ For Zernio connections, you use its managed connection flow instead of your own 
 - `.env` is gitignored. Keep it that way.
 - Rotate any secret that has been pasted anywhere it could be logged, including a chat with an AI assistant.
 - Instagram tokens are encrypted at rest with `ENCRYPTION_KEY`. Losing or changing it means every connected account has to reconnect.
+
+## Facebook Pages and Threads (optional social reply channels)
+
+OpenReply's original Instagram campaigns remain unchanged. The optional social-channel integration adds keyword-triggered public replies for Facebook Page comments and Threads replies, plus Facebook Messenger replies/private comment replies.
+
+### Facebook Pages
+
+1. Use the Page-enabled Meta app. Configure its App ID as `META_APP_ID` and its App Secret as `FACEBOOK_APP_SECRET`.
+2. Add the Facebook Login product/use case to the Meta app and enable `pages_show_list`, `pages_read_engagement`, `pages_manage_engagement`, `pages_manage_metadata`, and `pages_messaging` for the Page assets you intend to connect. Advanced Access/App Review may be required outside app roles.
+3. Add this exact OAuth redirect URI: `https://YOUR-DOMAIN/api/social/facebook/callback`.
+4. In the Meta app's Webhooks product, subscribe to the **Page** object fields `feed` and `messages`, and set callback URL to `https://YOUR-DOMAIN/api/social/webhook`. Use the existing `WEBHOOK_VERIFY_TOKEN`. The OAuth callback also subscribes each selected Page to the app.
+5. Set the Facebook app secret in `FACEBOOK_APP_SECRET`. The Facebook App ID is configured as `META_APP_ID`. The Page authorization flow is started from Settings → Facebook & Threads → Connect Facebook Pages.
+
+### Threads
+
+1. Add the Threads API use case to a Meta app and copy its **Threads-specific** App ID and App Secret (not the parent Meta App ID) into `THREADS_APP_ID` and `THREADS_APP_SECRET`.
+2. Add this exact Threads OAuth redirect URI: `https://YOUR-DOMAIN/api/social/threads/callback`.
+3. Request only `threads_basic`, `threads_content_publish`, `threads_read_replies`, and `threads_manage_replies`, and `threads_manage_mentions` for mention triggers. Invite test profiles as Threads testers and have each accept the invite in Threads.
+4. In the Threads use case Settings, configure all three callback fields:
+   - Redirect Callback URL: `https://YOUR-DOMAIN/api/social/threads/callback`
+   - Uninstall Callback URL: `https://YOUR-DOMAIN/api/social/threads/uninstall`
+   - Delete Callback URL: `https://YOUR-DOMAIN/api/social/threads/delete`
+5. Configure the Threads webhook callback as `https://YOUR-DOMAIN/api/social/webhook`, verify with the existing `WEBHOOK_VERIFY_TOKEN`, and subscribe to `replies` and `mentions`. Webhook event delivery also depends on the app's review/access level.
+6. Connect from Settings → Facebook & Threads → Connect Threads. Threads access tokens are refreshed by the existing token-refresh cron before expiry.
+
+### Social reply automations
+
+After connecting an account, create a social reply automation in Settings. Set a keyword, optionally bind it to a specific post/thread ID, choose a public reply, and (for Facebook only) optionally enable a private Messenger reply. New automations are paused by default; activate them only after reviewing the text. Threads supports public replies here, not private DMs. The app must have the corresponding Meta permissions and webhook subscriptions before live events will arrive.
+
+### MCP access to Facebook Pages and Threads
+
+Create a new workspace service key in Settings → API & MCP and select:
+- social:read to list connected Facebook/Threads accounts, inspect Meta dashboard callback/webhook setup, list social automations, and read delivery reports.
+- social:write to create or edit social automations. New automations created through MCP always start paused.
+- social:activate to activate or pause an automation; this is separate because activation can trigger future public/private replies.
+
+The MCP tools are get_social_integration_status, list_social_accounts, list_social_automations, get_social_delivery_report, create_social_automation and update_social_automation require social:write; set_social_automation_active requires social:activate. The MCP does not expose account tokens, ad-hoc message sending, or direct post publishing. Facebook Page automations may include a private Messenger reply; Threads automations are public-reply only.
+
+The integration status tool returns the exact callback/webhook URLs, required permission lists, Meta App Domain, and credential-presence booleans. Facebook Pages requires its own Facebook Login for Business configuration ID in META_FACEBOOK_LOGIN_CONFIG_ID; do not reuse the Instagram-only META_LOGIN_CONFIG_ID. Add the domain (without scheme or port) under Meta App Settings → Basic → App Domains; the Facebook OAuth test is rejected if it is absent. It cannot read Meta's dashboard subscription state, so verify the app-level Page fields (feed, messages) and Threads fields (replies, mentions) in Meta for Developers. Facebook also needs the app installed on each Page; OpenReply attempts the per-Page subscription after OAuth. Threads webhook registration is app-level. In Meta Development mode, webhook events are limited to app-role users/testers; production access for other users requires the relevant App Review/Advanced Access approvals.

@@ -13,11 +13,12 @@ export function verifyWebhookSignature(
   const secrets = [
     process.env.FACEBOOK_APP_SECRET,
     process.env.INSTAGRAM_APP_SECRET,
+    process.env.THREADS_APP_SECRET,
   ].filter((s): s is string => Boolean(s));
 
   if (secrets.length === 0) {
     throw new Error(
-      "FACEBOOK_APP_SECRET or INSTAGRAM_APP_SECRET is required to verify webhooks"
+      "FACEBOOK_APP_SECRET, INSTAGRAM_APP_SECRET, or THREADS_APP_SECRET is required to verify webhooks"
     );
   }
 

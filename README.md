@@ -48,6 +48,7 @@ OpenReply is built around Meta's official Instagram private replies. It does not
 - Personalization. Use `{username}` in your message to greet the commenter by name.
 - Per-account rate limiting. Stays under Meta's documented cap of 750 private replies per hour, and queues the overflow instead of dropping it.
 - Multiple Instagram accounts. Connect several professional accounts under one workspace, each with its own limits.
+- Optional Facebook Page and Threads reply automations: keyword-matched public comment/reply responses, plus Facebook Messenger replies and private comment replies. Configure each channel separately in Settings.
 - Workspaces and roles. Owner, admin, and member roles with invite links, useful if you run this for clients.
 - Campaign templates. Start from a preset instead of a blank form.
 - English, Traditional Chinese, Brazilian Portuguese, Russian and Spanish interface, with a saved language preference. See [interface languages](docs/localization.md).
@@ -99,6 +100,8 @@ npm run worker            # in a second terminal, this sends the DMs
 You need both processes running. `npm run dev` serves the app and receives webhooks, and `npm run worker` sends the messages. If comments come in and no DM ever arrives, check the worker first.
 
 Full environment variables and the production layout are in [docs/setup.md](docs/setup.md).
+
+Optional Facebook Page and Threads reply automations are available alongside the original Instagram workflow. The workspace-scoped MCP exposes social account, automation, setup-status and delivery-report tools when the service key has the social:read scope; creating and activating automations requires social:write. New MCP-created social automations start paused.
 
 ## Set it up with your AI assistant
 

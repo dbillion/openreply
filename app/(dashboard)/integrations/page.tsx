@@ -13,6 +13,9 @@ export default function IntegrationsPage() {
   const [canWrite, setCanWrite] = useState(false);
   const [instagramRead, setInstagramRead] = useState(false);
   const [operationsRead, setOperationsRead] = useState(false);
+  const [socialRead, setSocialRead] = useState(false);
+  const [socialWrite, setSocialWrite] = useState(false);
+  const [socialActivate, setSocialActivate] = useState(false);
   const [token, setToken] = useState("");
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const [showToken, setShowToken] = useState(false);
@@ -34,7 +37,7 @@ export default function IntegrationsPage() {
     try {
       const response = await fetch("/api/integrations/keys", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, days, scopes: ["campaigns:read", ...(canWrite ? ["campaigns:write"] : []), ...(instagramRead ? ["instagram:read"] : []), ...(operationsRead ? ["operations:read"] : [])] }),
+        body: JSON.stringify({ name, days, scopes: ["campaigns:read", ...(canWrite ? ["campaigns:write"] : []), ...(instagramRead ? ["instagram:read"] : []), ...(operationsRead ? ["operations:read"] : []), ...(socialRead ? ["social:read"] : []), ...(socialWrite ? ["social:write"] : []), ...(socialActivate ? ["social:activate"] : [])] }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -106,13 +109,16 @@ export default function IntegrationsPage() {
 
   return <div className="mx-auto max-w-4xl space-y-6 p-6">
     <h1 className="text-2xl font-semibold">{t("API & MCP")}</h1>
-    <p className="text-muted">{"Workspace-scoped service keys with individually selected permissions. Instagram message sending is not exposed through MCP. Only admins and owners can manage keys."}</p>
+    <p className="text-muted">{"Workspace-scoped service keys with individually selected permissions. MCP can inspect social accounts and manage paused social automations; it cannot send ad-hoc messages or publish content. Only admins and owners can manage keys."}</p>
     {notice && <p role="status">{notice}</p>}
     <section className="space-y-3 rounded border border-border p-4">
       <label className="block">{t("Key name")}<input maxLength={100} disabled={busy} className="w-full rounded border border-border p-2" value={name} onChange={e => setName(e.target.value)} /></label>
       <label className="block"><input type="checkbox" disabled={busy} checked={canWrite} onChange={e => setCanWrite(e.target.checked)} className="mr-2" />{t("Allow editing campaigns (write access)")}</label>
       <label className="block"><input type="checkbox" disabled={busy} checked={instagramRead} onChange={e => setInstagramRead(e.target.checked)} className="mr-2" />{"Read Instagram posts, conversations and message history (instagram:read)"}</label>
       <label className="block"><input type="checkbox" disabled={busy} checked={operationsRead} onChange={e => setOperationsRead(e.target.checked)} className="mr-2" />{"Read worker health and delivery errors (operations:read)"}</label>
+      <label className="block"><input type="checkbox" disabled={busy} checked={socialRead} onChange={e => setSocialRead(e.target.checked)} className="mr-2" />{"Read Facebook Page and Threads accounts, automations and delivery reports (social:read)"}</label>
+      <label className="block"><input type="checkbox" disabled={busy} checked={socialWrite} onChange={e => setSocialWrite(e.target.checked)} className="mr-2" />{"Create and edit Facebook and Threads automations (social:write; created paused)"}</label>
+      <label className="block"><input type="checkbox" disabled={busy} checked={socialActivate} onChange={e => setSocialActivate(e.target.checked)} className="mr-2" />{"Activate or pause social automations (social:activate; activation can trigger future replies)"}</label>
       <label className="block">{t("Key lifetime")}<select disabled={busy} value={days} onChange={e => setDays(Number(e.target.value))} className="ml-3 rounded border border-border p-2">
         {[30, 60, 90].map(value => <option key={value} value={value}>{t("{days} days", { days: value })}</option>)}
       </select></label>

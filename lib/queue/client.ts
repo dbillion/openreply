@@ -80,15 +80,38 @@ export interface ProcessMessageJob {
   senderId: string;
 }
 
+export interface ProcessSocialCommentJob {
+  socialAccountId: string;
+  platform: "FACEBOOK_PAGE" | "THREADS";
+  accountId: string;
+  interactionId: string;
+  parentId: string;
+  text: string;
+  authorId: string;
+  authorName?: string;
+}
+
+export interface ProcessSocialMessageJob {
+  socialAccountId: string;
+  pageId: string;
+  senderId: string;
+  messageId: string;
+  text: string;
+}
+
 export type DmQueueJob =
   | ProcessCommentJob
   | ProcessPostbackJob
   | ProcessFollowUpJob
-  | ProcessMessageJob;
+  | ProcessMessageJob
+  | ProcessSocialCommentJob
+  | ProcessSocialMessageJob;
 
 export const POSTBACK_JOB_NAME = "process-postback";
 export const FOLLOWUP_JOB_NAME = "process-followup";
 export const MESSAGE_JOB_NAME = "process-message";
+export const SOCIAL_COMMENT_JOB_NAME = "process-social-comment";
+export const SOCIAL_MESSAGE_JOB_NAME = "process-social-message";
 
 let dmQueue: Queue<DmQueueJob> | null = null;
 

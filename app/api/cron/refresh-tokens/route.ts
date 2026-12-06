@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 import { decryptToken, encryptToken } from "@/lib/meta/oauth";
 import { refreshLongLivedToken } from "@/lib/meta/client";
+import { refreshThreadsAccessToken } from "@/lib/social/meta";
 
 const DAYS_BEFORE_EXPIRY = 10;
 
@@ -101,12 +102,33 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const socialAccountsToRefresh = await prisma.socialAccount.findMany({
+    where: { platform: "THREADS", tokenExpiresAt: { not: null, lte: cutoffDate } },
+    select: { id: true, workspaceId: true, username: true, accessToken: true },
+  });
+  const socialResults: Array<{ accountId: string; username: string; status: "refreshed" | "failed"; error?: string }> = [];
+  for (const account of socialAccountsToRefresh) {
+    try {
+      const currentToken = decryptToken(account.accessToken);
+      const refreshed = await refreshThreadsAccessToken(currentToken);
+      await prisma.socialAccount.update({
+        where: { id: account.id },
+        data: { accessToken: encryptToken(refreshed.access_token), tokenExpiresAt: new Date(Date.now() + refreshed.expires_in * 1000) },
+      });
+      socialResults.push({ accountId: account.id, username: account.username, status: "refreshed" });
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : "Unknown error";
+      await prisma.operationalEvent.create({ data: { workspaceId: account.workspaceId, source: "TOKEN_REFRESH", level: "ERROR", message: `Threads token refresh failed for @${account.username}: ${errorMessage}`, payload: { socialAccountId: account.id, platform: "THREADS" } } });
+      socialResults.push({ accountId: account.id, username: account.username, status: "failed", error: errorMessage });
+    }
+  }
+
   return NextResponse.json({
     success: true,
     data: {
-      totalProcessed: accountsToRefresh.length,
+      totalProcessed: accountsToRefresh.length + socialAccountsToRefresh.length,
       workspacesReset: usageReset.count,
-      results,
+      results: [...results, ...socialResults],
     },
   });
 }

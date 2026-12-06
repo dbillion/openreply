@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Local fast-anything output and the CDP browser helper are operational scripts, not app source.
+    ".fast/**",
+    "cdp-step.js",
   ]),
 ]);
 
